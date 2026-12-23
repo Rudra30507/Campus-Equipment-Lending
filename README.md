@@ -1,6 +1,6 @@
-# Campus Equipment Lending (Lab 02)
+# Campus Equipment Lending (Lab 02 & Lab 03)
 
-Spring Boot REST API for managing campus lending desks (`LendingDeskProfile`) and individual equipment units (`EquipmentItem`) backed by PostgreSQL.
+Spring Boot REST API for managing campus lending desks (`LendingDeskProfile`) and equipment units (`EquipmentItem`) backed by PostgreSQL.
 
 Base package: `edu.sst.campusequipmentlending`  
 Entry point: `CampusEquipmentLendingApplication`  
@@ -8,13 +8,13 @@ Stack: Java 17+, Spring Boot 4.1.2, Spring Data JPA, Jakarta Bean Validation, Po
 
 ## What is included
 
-- `LendingDeskProfile` module (`/api/profiles`): create, list all, get by ID, full replace (`PUT`), partial update (`PATCH`), and case-insensitive tag search.
-- `EquipmentItem` module (`/api/listings`): create, list all, get by ID, full replace (`PUT`), partial update (`PATCH`), case-insensitive tag search, and lookup by owning desk ID.
-- Separate `CreateRequest`, `ReplaceRequest`, `PatchRequest`, and `Response` DTOs for both resources under `edu.sst.campusequipmentlending.dto`.
-- Custom JPQL queries (`findDistinctByTag`) using bound parameters (`:tag`) so tag searches match whole tags case-insensitively without returning duplicate records.
-- Postman collection at `postman/CampusEquipmentLending-Lab02.postman_collection.json`.
-
-Per Lab 02 scope, authentication, pagination, loan requests, and a global `@RestControllerAdvice` error handler are not part of this submission. Standard Spring MVC validation and `ResponseStatusException` handle `400`, `404`, and `409` responses.
+- `LendingDeskProfile` module (`/api/profiles`): create, paged list, get by ID, full replace (`PUT`), partial update (`PATCH`), and paged case-insensitive tag search.
+- `EquipmentItem` module (`/api/listings`): create, paged list, get by ID, full replace (`PUT`), partial update (`PATCH`), paged case-insensitive tag search, and paged lookup by owning desk ID.
+- Separate `CreateRequest`, `ReplaceRequest`, `PatchRequest`, `Response`, and `PageResponse` DTOs for both resources under `edu.sst.campusequipmentlending.dto`.
+- Jakarta Bean Validation on request DTOs, nested tag elements, path variables, and query parameters (`@Valid` + `@Validated`).
+- Database-level pagination (`Pageable` sorted by `id` ascending) with explicit distinct `countQuery` for tag searches.
+- Custom exceptions (`LendingDeskProfileNotFoundException`, `EquipmentItemNotFoundException`, `DuplicateLendingDeskProfileEmailException`, `InvalidRequestException`) and centralized `GlobalExceptionHandler` returning `ErrorResponse`.
+- Postman collections under `postman/` (`CampusEquipmentLending-Lab02.postman_collection.json` and `CampusEquipmentLending-Lab03.postman_collection.json`).
 
 ## Local setup and PostgreSQL
 
@@ -27,7 +27,7 @@ Per Lab 02 scope, authentication, pagination, loan requests, and a global `@Rest
 CREATE DATABASE campus_equipment_lending;
 ```
 
-3. Update credentials if yours differ from the defaults (`postgres` / `postgres`) either in `src/main/resources/application.properties` or via environment variables:
+3. Update credentials if yours differ from the defaults (`postgres` / `postgres`) in `src/main/resources/application.properties` or via environment variables:
 
 ```powershell
 $env:DB_URL="jdbc:postgresql://localhost:5432/campus_equipment_lending"
@@ -41,156 +41,125 @@ $env:DB_PASSWORD="your_password"
 docker compose up -d
 ```
 
-This starts PostgreSQL on port `5432` with database `campus_equipment_lending` and persistent volume `pg_data`.
+Starts PostgreSQL on port `5432` with database `campus_equipment_lending` and persistent volume `pg_data`.
 
 ### Running the app and tests
 
 ```bash
-# Run automated integration tests (uses H2 in PostgreSQL compatibility mode)
+# Run automated tests (H2 in PostgreSQL compatibility mode)
 mvn test
 
-# Start the API server (uses PostgreSQL configured above)
+# Start the API server (PostgreSQL)
 mvn spring-boot:run
 ```
 
-On Windows PowerShell with JDK 24 installed at `C:\Program Files\Java\jdk-24`, set `JAVA_HOME` first if `java` on `PATH` points somewhere else:
+On Windows PowerShell with JDK 24 installed at `C:\Program Files\Java\jdk-24`, set `JAVA_HOME` first if needed:
 
 ```powershell
 $env:JAVA_HOME="C:\Program Files\Java\jdk-24"
 ```
 
-`spring.jpa.hibernate.ddl-auto=update` is enabled so tables are created automatically and records persist across application restarts.
+`spring.jpa.hibernate.ddl-auto=update` is enabled so tables are updated automatically and records survive restarts.
+
+## Validation rules (Lab 03)
+
+Strings and tag elements are trimmed in DTO setters before Bean Validation runs:
+
+| Field | Rule |
+|---|---|
+| `deskName` / `assetName` | Required, nonblank, 2 to 100 chars after trimming |
+| `email` | Required, valid email format, at most 254 chars |
+| `equipmentSummary` / `description` | Required, nonblank, 5 to 1000 chars after trimming |
+| `supportedCategories` / `categories` | Array required on create/replace; 0 to 10 tags, each nonblank and 1 to 40 chars after trimming |
+| `ownerId` | Required on create/replace; positive integer |
+| `id` / `ownerId` path vars | Positive integer (`@Positive`) |
+| `tag` search query param | Required, trimmed, nonblank, 1 to 40 chars |
+| `page` query param | Default `0`, minimum `0` |
+| `size` query param | Default `10`, range `1` to `100` |
+
+### PATCH rules
+
+- Omitted fields are preserved unchanged.
+- An empty body `{}` is a valid no-op (`200 OK`).
+- Explicit `null` for required fields (e.g. `{"email": null}`, `{"supportedCategories": null}`, `{"ownerId": null}`) is rejected with `400 Bad Request` and leaves stored data unchanged.
+- Passing `[]` for `supportedCategories` or `categories` clears the tags (`200 OK`).
 
 ## API endpoints
 
 ### Lending Desk Profiles (`/api/profiles`)
 
-| Method | Path | Service / Controller Method | Status |
+| Method | Path | Method | Response |
 |---|---|---|---|
-| `POST` | `/api/profiles` | `create` | `201 Created`, `400`, `409` |
-| `GET` | `/api/profiles` | `findAll` | `200 OK` |
-| `GET` | `/api/profiles/{id}` | `findById` | `200 OK`, `404` |
-| `PUT` | `/api/profiles/{id}` | `replace` | `200 OK`, `400`, `404`, `409` |
-| `PATCH` | `/api/profiles/{id}` | `patch` | `200 OK`, `400`, `404`, `409` |
-| `GET` | `/api/profiles/search?tag=...` | `searchByTag` | `200 OK`, `400` |
+| `POST` | `/api/profiles` | `create` | `201` `LendingDeskProfileResponse` |
+| `GET` | `/api/profiles?page=0&size=10` | `findAll` | `200` `LendingDeskProfilePageResponse` |
+| `GET` | `/api/profiles/{id}` | `findById` | `200` `LendingDeskProfileResponse` |
+| `PUT` | `/api/profiles/{id}` | `replace` | `200` `LendingDeskProfileResponse` |
+| `PATCH` | `/api/profiles/{id}` | `patch` | `200` `LendingDeskProfileResponse` |
+| `GET` | `/api/profiles/search?tag=...&page=0&size=10` | `searchByTag` | `200` `LendingDeskProfilePageResponse` |
 
 ### Equipment Items (`/api/listings`)
 
-| Method | Path | Service / Controller Method | Status |
+| Method | Path | Method | Response |
 |---|---|---|---|
-| `POST` | `/api/listings` | `create` | `201 Created`, `400`, `404` |
-| `GET` | `/api/listings` | `findAll` | `200 OK` |
-| `GET` | `/api/listings/{id}` | `findById` | `200 OK`, `404` |
-| `PUT` | `/api/listings/{id}` | `replace` | `200 OK`, `400`, `404` |
-| `PATCH` | `/api/listings/{id}` | `patch` | `200 OK`, `400`, `404` |
-| `GET` | `/api/listings/search?tag=...` | `searchByTag` | `200 OK`, `400` |
-| `GET` | `/api/listings/by-owner/{ownerId}` | `findByOwnerId` | `200 OK`, `404` |
+| `POST` | `/api/listings` | `create` | `201` `EquipmentItemResponse` |
+| `GET` | `/api/listings?page=0&size=10` | `findAll` | `200` `EquipmentItemPageResponse` |
+| `GET` | `/api/listings/{id}` | `findById` | `200` `EquipmentItemResponse` |
+| `PUT` | `/api/listings/{id}` | `replace` | `200` `EquipmentItemResponse` |
+| `PATCH` | `/api/listings/{id}` | `patch` | `200` `EquipmentItemResponse` |
+| `GET` | `/api/listings/search?tag=...&page=0&size=10` | `searchByTag` | `200` `EquipmentItemPageResponse` |
+| `GET` | `/api/listings/by-owner/{ownerId}?page=0&size=10` | `findByOwnerId` | `200` `EquipmentItemPageResponse` |
 
-## Example requests (walkthrough)
+## Pagination response format
 
-Create the Media Lab profile:
-
-```bash
-curl -X POST http://localhost:8080/api/profiles \
-  -H "Content-Type: application/json" \
-  -d '{
-    "deskName": "Media Lab Lending Desk",
-    "email": "media-desk@example.test",
-    "equipmentSummary": "Camera and audio equipment",
-    "supportedCategories": ["media"]
-  }'
-```
-
-Response (`201 Created`):
+All five collection routes return:
 
 ```json
 {
-  "id": 1,
-  "deskName": "Media Lab Lending Desk",
-  "email": "media-desk@example.test",
-  "equipmentSummary": "Camera and audio equipment",
-  "supportedCategories": ["media"]
+  "content": [],
+  "page": 0,
+  "size": 10,
+  "totalElements": 0,
+  "totalPages": 0,
+  "first": true,
+  "last": true
 }
 ```
 
-Create `Camera CAM-014` under profile `1`:
+Results are filtered in the database before pagination and sorted by generated `id` ascending. Out-of-range pages return `200 OK` with empty `content` and accurate totals. When there are no matching records, `totalPages` is `0` and both `first` and `last` are `true`.
 
-```bash
-curl -X POST http://localhost:8080/api/listings \
-  -H "Content-Type: application/json" \
-  -d '{
-    "assetName": "Camera CAM-014",
-    "description": "Mirrorless camera kit with battery and bag",
-    "categories": ["camera"],
-    "ownerId": 1
-  }'
-```
+## Error response format
 
-Response (`201 Created`):
+All errors are handled centrally by `GlobalExceptionHandler` (`@RestControllerAdvice`) and return:
 
 ```json
 {
-  "id": 1,
-  "assetName": "Camera CAM-014",
-  "description": "Mirrorless camera kit with battery and bag",
-  "categories": ["camera"],
-  "ownerId": 1
+  "status": 400,
+  "message": "Validation failed",
+  "path": "/api/profiles",
+  "errors": {
+    "deskName": "Desk name must be 2 to 100 characters"
+  }
 }
 ```
 
-Mixed-case tag searches and owner lookup:
-
-```bash
-curl "http://localhost:8080/api/profiles/search?tag=MEDIA"
-curl "http://localhost:8080/api/listings/search?tag=Camera"
-curl "http://localhost:8080/api/listings/by-owner/1"
-```
-
-Patching one field while keeping the rest unchanged:
-
-```bash
-curl -X PATCH http://localhost:8080/api/profiles/1 \
-  -H "Content-Type: application/json" \
-  -d '{
-    "equipmentSummary": "Mirrorless cameras, lenses, and audio kits",
-    "email": null
-  }'
-```
-
-## DTO and design decisions
-
-- **Separate request and response DTOs:** Controllers never accept or return JPA entities directly. This keeps database relationships (like `@OneToMany` / `@ManyToOne` lazy proxies) inside the service layer and returns flat fields such as `ownerId`.
-- **Generated IDs are protected:** Request DTOs do not include `id`. On `PUT` and `PATCH`, the path variable `{id}` identifies the target row and the generated primary key is never overwritten.
-- **`PUT` vs `PATCH`:**
-  - `PUT` (`ReplaceRequest`) expects the full editable state; missing required fields, blank strings, invalid emails, or empty category lists return `400 Bad Request`.
-  - `PATCH` (`PatchRequest`) only updates non-null fields. Because standard Java DTO fields do not distinguish omitted JSON keys from explicit `null`, **explicit `null` in a `PATCH` request is treated as "keep the existing value"** rather than clearing the column. Non-null blank strings (like `"   "`), invalid email formats, or empty category arrays return `400 Bad Request`.
-- **Email uniqueness:** Checked case-insensitively with `LendingDeskProfileRepository.findByEmailIgnoreCase`. On `PUT` and `PATCH`, the current profile's own ID is ignored so re-sending its existing email still returns `200 OK`, while reusing another profile's email returns `409 Conflict`.
-- **Tag normalization and JPQL search:** Categories are trimmed and deduplicated case-insensitively before saving. `findDistinctByTag` uses `SELECT DISTINCT ... JOIN ... WHERE LOWER(c) = LOWER(:tag)` so partial strings (e.g. `cam`) do not match `camera`, case is ignored, and matching records are returned once.
-- **Owner existence check:** `EquipmentItemService.findByOwnerId` checks `profileRepository.existsById(ownerId)` before querying `findByOwner_Id(ownerId)`, so unknown owners return `404 Not Found` while valid owners with no listings return `200 OK` with `[]`.
-
-## Repository methods
-
-- `LendingDeskProfileRepository`: `findByEmailIgnoreCase`, `findDistinctByTag`
-- `EquipmentItemRepository`: `findDistinctByTag`, `findByOwner_Id`
+- `400`: `InvalidRequestException`, `MethodArgumentNotValidException`, `ConstraintViolationException`, `HandlerMethodValidationException`, malformed JSON, wrong parameter type, missing required parameter
+- `404`: `LendingDeskProfileNotFoundException`, `EquipmentItemNotFoundException`, unknown route
+- `405` / `415`: preserved framework HTTP statuses
+- `409`: `DuplicateLendingDeskProfileEmailException` (also translated from DB `DataIntegrityViolationException` on `saveAndFlush`)
+- `500`: `catchAll` logs the cause server-side and returns `{"status": 500, "message": "Internal server error", "path": "...", "errors": {}}`
 
 ## Verification results
 
-Ran `CampusEquipmentLendingIntegrationTest` (Spring Boot `MockMvc` + H2 in PostgreSQL mode) on 2026-12-22:
+Ran `CampusEquipmentLendingIntegrationTest` and `GlobalExceptionHandlerTest` on 2026-12-23:
 
-- `Tests run: 4, Failures: 0, Errors: 0, Skipped: 0` (`BUILD SUCCESS`)
-- Verified:
-  - Walkthrough create, list, get by ID, mixed-case tag search (`MEDIA`, `CaMeRa`), partial tag non-match (`cam` -> `[]`), and owner lookup (`/api/listings/by-owner/{ownerId}`).
-  - Duplicate tag deduplication and single-row return from `findDistinctByTag`.
-  - `PUT` full replace preserving generated ID and allowing same-record email, plus reassigning a listing's `ownerId`.
-  - `PATCH` partial update preserving omitted fields and ignoring explicit `null`.
-  - `409 Conflict` for duplicate case-insensitive email on `POST` and `PATCH`.
-  - `400 Bad Request` for blank fields, invalid email, empty category list, and blank search tag.
-  - `404 Not Found` for missing profile/listing, creating a listing with an unknown `ownerId`, and `/api/listings/by-owner/{unknownId}`.
+- `Tests run: 5, Failures: 0, Errors: 0, Skipped: 0` (`BUILD SUCCESS`)
+- Covered:
+  - Walkthrough create, get, paged list, mixed-case tag search (`MEDIA`, `CaMeRa`), partial tag non-match (`cam`), and owner lookup.
+  - All five paginated routes sorted by `id` ascending, distinct tag counts, empty matches (`totalPages=0`, `first=true`, `last=true`), and out-of-range pages.
+  - Valid/invalid trimmed length boundaries, max 10 tags, blank element inside array, blank email in `PATCH`, tag > 40 chars on search.
+  - Empty `PATCH` `{}` no-op, `[]` clearing tags, and explicit `null` rejection with `400` leaving stored data unchanged.
+  - Invalid path IDs, invalid `page`/`size`, missing `tag`, malformed JSON, and wrong JSON field types (`400`).
+  - Missing profiles, listings, and unknown owners (`404`); duplicate email on `POST`/`PUT`/`PATCH` (`409`).
+  - Framework statuses (`405`, `415`) and `catchAll` simulated unexpected exception returning safe `500` `ErrorResponse`.
 
-Note: PostgreSQL was not running on `localhost:5432` in the environment where the tests were executed. Before submitting, start local PostgreSQL (or `docker compose up -d`), run `mvn spring-boot:run`, run the Postman checklist in `postman/CampusEquipmentLending-Lab02.postman_collection.json`, stop and restart the app, and confirm the created records are still returned by `GET /api/profiles` and `GET /api/listings`.
-
-## Submission checklist
-
-- [ ] Verify PostgreSQL persistence across an app restart using Postman.
-- [ ] Initialize/push this project to your GitHub repository and verify instructor access.
-- [ ] Copy the full commit hash after pushing and submit it with your SST details on the Lab 02 form.
+Note: Live PostgreSQL was not running during the automated test run; tests ran against H2 in PostgreSQL compatibility mode. Before submitting, run the app against local PostgreSQL and execute `postman/CampusEquipmentLending-Lab03.postman_collection.json`.

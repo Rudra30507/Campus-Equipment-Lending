@@ -1,0 +1,277 @@
+{
+  "info": {
+    "name": "Campus Equipment Lending - Lab 03",
+    "description": "Verification checklist for Lab 03 validation, pagination, custom exceptions, and centralized ErrorResponse handling.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "http://localhost:8080"
+    },
+    {
+      "key": "profileId",
+      "value": "1"
+    },
+    {
+      "key": "listingId",
+      "value": "1"
+    }
+  ],
+  "item": [
+    {
+      "name": "1. Create Media Lab Lending Desk (201)",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"deskName\": \"Media Lab Lending Desk\",\n  \"email\": \"media-desk@example.test\",\n  \"equipmentSummary\": \"Camera and audio equipment\",\n  \"supportedCategories\": [\"media\"]\n}"
+        },
+        "url": "{{baseUrl}}/api/profiles"
+      }
+    },
+    {
+      "name": "2. List Profiles Paged (200)",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/api/profiles?page=0&size=10"
+      }
+    },
+    {
+      "name": "3. Search Profiles By Tag Paged (200)",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/api/profiles/search?tag=MEDIA&page=0&size=10"
+      }
+    },
+    {
+      "name": "4. Create Camera CAM-014 Listing (201)",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"assetName\": \"Camera CAM-014\",\n  \"description\": \"Mirrorless camera kit with battery and bag\",\n  \"categories\": [\"camera\"],\n  \"ownerId\": {{profileId}}\n}"
+        },
+        "url": "{{baseUrl}}/api/listings"
+      }
+    },
+    {
+      "name": "5. List Listings Paged (200)",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/api/listings?page=0&size=10"
+      }
+    },
+    {
+      "name": "6. Search Listings By Tag Paged (200)",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/api/listings/search?tag=camera&page=0&size=10"
+      }
+    },
+    {
+      "name": "7. List Listings By Owner Paged (200)",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/api/listings/by-owner/{{profileId}}?page=0&size=10"
+      }
+    },
+    {
+      "name": "8. Out-Of-Range Page (200 empty content)",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/api/profiles?page=5&size=10"
+      }
+    },
+    {
+      "name": "9. Empty Search Result (200 first=true last=true)",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/api/listings/search?tag=drone&page=0&size=10"
+      }
+    },
+    {
+      "name": "10. Empty PATCH Body No-Op (200)",
+      "request": {
+        "method": "PATCH",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{}"
+        },
+        "url": "{{baseUrl}}/api/profiles/{{profileId}}"
+      }
+    },
+    {
+      "name": "11. PATCH Clear Tags With [] (200)",
+      "request": {
+        "method": "PATCH",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"supportedCategories\": []\n}"
+        },
+        "url": "{{baseUrl}}/api/profiles/{{profileId}}"
+      }
+    },
+    {
+      "name": "12. PATCH Explicit Null Rejected (400)",
+      "request": {
+        "method": "PATCH",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"email\": null\n}"
+        },
+        "url": "{{baseUrl}}/api/profiles/{{profileId}}"
+      }
+    },
+    {
+      "name": "13. Replace Profile PUT (200)",
+      "request": {
+        "method": "PUT",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"deskName\": \"Media Lab Lending Desk\",\n  \"email\": \"media-desk@example.test\",\n  \"equipmentSummary\": \"Camera, lighting, and audio equipment\",\n  \"supportedCategories\": [\"media\", \"camera\"]\n}"
+        },
+        "url": "{{baseUrl}}/api/profiles/{{profileId}}"
+      }
+    },
+    {
+      "name": "14. Invalid POST Trimmed Rules (400)",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"deskName\": \"   a   \",\n  \"email\": \"not-an-email\",\n  \"equipmentSummary\": \"  hi  \",\n  \"supportedCategories\": [\"   \"]\n}"
+        },
+        "url": "{{baseUrl}}/api/profiles"
+      }
+    },
+    {
+      "name": "15. Invalid Path ID (400)",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/api/profiles/0"
+      }
+    },
+    {
+      "name": "16. Invalid Paging Params (400)",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/api/profiles?page=-1&size=101"
+      }
+    },
+    {
+      "name": "17. Missing Search Tag Param (400)",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/api/listings/search"
+      }
+    },
+    {
+      "name": "18. Malformed JSON (400)",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{bad-json"
+        },
+        "url": "{{baseUrl}}/api/profiles"
+      }
+    },
+    {
+      "name": "19. Duplicate Email (409)",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"deskName\": \"Duplicate Desk\",\n  \"email\": \"MEDIA-DESK@example.test\",\n  \"equipmentSummary\": \"Duplicate email check\",\n  \"supportedCategories\": [\"media\"]\n}"
+        },
+        "url": "{{baseUrl}}/api/profiles"
+      }
+    },
+    {
+      "name": "20. Missing Resource / Unknown Owner (404)",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/api/listings/by-owner/99999"
+      }
+    },
+    {
+      "name": "21. Unsupported HTTP Method (405)",
+      "request": {
+        "method": "DELETE",
+        "url": "{{baseUrl}}/api/profiles/{{profileId}}"
+      }
+    },
+    {
+      "name": "22. Unsupported Media Type (415)",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "text/plain"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "plain text"
+        },
+        "url": "{{baseUrl}}/api/profiles"
+      }
+    }
+  ]
+}
