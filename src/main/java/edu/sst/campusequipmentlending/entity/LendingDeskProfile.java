@@ -22,13 +22,13 @@ public class LendingDeskProfile {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
-    @Column(name = "desk_name", nullable = false, length = 120)
+    @Column(name = "desk_name", nullable = false, length = 100)
     private String deskName;
 
-    @Column(name = "email", nullable = false, unique = true, length = 160)
+    @Column(name = "email", nullable = false, unique = true, length = 254)
     private String email;
 
-    @Column(name = "equipment_summary", nullable = false, length = 500)
+    @Column(name = "equipment_summary", nullable = false, length = 1000)
     private String equipmentSummary;
 
     @ElementCollection
@@ -36,7 +36,7 @@ public class LendingDeskProfile {
             name = "lending_desk_profile_categories",
             joinColumns = @JoinColumn(name = "profile_id")
     )
-    @Column(name = "category", nullable = false, length = 80)
+    @Column(name = "category", nullable = false, length = 40)
     private List<String> supportedCategories = new ArrayList<>();
 
     @OneToMany(mappedBy = "owner")

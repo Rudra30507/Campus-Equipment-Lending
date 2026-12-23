@@ -8,26 +8,24 @@ import java.util.List;
 
 public class LendingDeskProfilePatchRequest {
 
-    @Size(max = 120, message = "Desk name must be at most 120 characters")
+    @Size(min = 2, max = 100, message = "Desk name must be 2 to 100 characters")
     private String deskName;
+    private boolean deskNameProvided;
 
     @Email(message = "Contact email must be a valid email address")
-    @Size(max = 160, message = "Contact email must be at most 160 characters")
+    @Size(min = 1, max = 254, message = "Contact email must be 1 to 254 characters")
     private String email;
+    private boolean emailProvided;
 
-    @Size(max = 500, message = "Equipment summary must be at most 500 characters")
+    @Size(min = 5, max = 1000, message = "Equipment summary must be 5 to 1000 characters")
     private String equipmentSummary;
+    private boolean equipmentSummaryProvided;
 
-    private List<@NotBlank(message = "Category cannot be blank") @Size(max = 80) String> supportedCategories;
+    @Size(max = 10, message = "At most 10 supported categories are allowed")
+    private List<@NotBlank(message = "Category cannot be blank") @Size(min = 1, max = 40, message = "Each category must be 1 to 40 characters") String> supportedCategories;
+    private boolean supportedCategoriesProvided;
 
     public LendingDeskProfilePatchRequest() {
-    }
-
-    public LendingDeskProfilePatchRequest(String deskName, String email, String equipmentSummary, List<String> supportedCategories) {
-        this.deskName = deskName;
-        this.email = email;
-        this.equipmentSummary = equipmentSummary;
-        this.supportedCategories = supportedCategories;
     }
 
     public String getDeskName() {
@@ -35,7 +33,12 @@ public class LendingDeskProfilePatchRequest {
     }
 
     public void setDeskName(String deskName) {
-        this.deskName = deskName;
+        this.deskName = TrimUtils.trim(deskName);
+        this.deskNameProvided = true;
+    }
+
+    public boolean hasDeskName() {
+        return deskNameProvided;
     }
 
     public String getEmail() {
@@ -43,7 +46,12 @@ public class LendingDeskProfilePatchRequest {
     }
 
     public void setEmail(String email) {
-        this.email = email;
+        this.email = TrimUtils.trim(email);
+        this.emailProvided = true;
+    }
+
+    public boolean hasEmail() {
+        return emailProvided;
     }
 
     public String getEquipmentSummary() {
@@ -51,7 +59,12 @@ public class LendingDeskProfilePatchRequest {
     }
 
     public void setEquipmentSummary(String equipmentSummary) {
-        this.equipmentSummary = equipmentSummary;
+        this.equipmentSummary = TrimUtils.trim(equipmentSummary);
+        this.equipmentSummaryProvided = true;
+    }
+
+    public boolean hasEquipmentSummary() {
+        return equipmentSummaryProvided;
     }
 
     public List<String> getSupportedCategories() {
@@ -59,6 +72,11 @@ public class LendingDeskProfilePatchRequest {
     }
 
     public void setSupportedCategories(List<String> supportedCategories) {
-        this.supportedCategories = supportedCategories;
+        this.supportedCategories = TrimUtils.trimList(supportedCategories);
+        this.supportedCategoriesProvided = true;
+    }
+
+    public boolean hasSupportedCategories() {
+        return supportedCategoriesProvided;
     }
 }

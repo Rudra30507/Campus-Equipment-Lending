@@ -1,8 +1,8 @@
 package edu.sst.campusequipmentlending.dto;
 
 import jakarta.validation.constraints.NotBlank;
-import jakarta.validation.constraints.NotEmpty;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Positive;
 import jakarta.validation.constraints.Size;
 
 import java.util.List;
@@ -10,27 +10,29 @@ import java.util.List;
 public class EquipmentItemCreateRequest {
 
     @NotBlank(message = "Asset name is required")
-    @Size(max = 120, message = "Asset name must be at most 120 characters")
+    @Size(min = 2, max = 100, message = "Asset name must be 2 to 100 characters")
     private String assetName;
 
     @NotBlank(message = "Description is required")
-    @Size(max = 600, message = "Description must be at most 600 characters")
+    @Size(min = 5, max = 1000, message = "Description must be 5 to 1000 characters")
     private String description;
 
-    @NotEmpty(message = "At least one category is required")
-    private List<@NotBlank(message = "Category cannot be blank") @Size(max = 80) String> categories;
+    @NotNull(message = "Categories array is required")
+    @Size(max = 10, message = "At most 10 categories are allowed")
+    private List<@NotBlank(message = "Category cannot be blank") @Size(min = 1, max = 40, message = "Each category must be 1 to 40 characters") String> categories;
 
     @NotNull(message = "Owner desk ID is required")
+    @Positive(message = "Owner desk ID must be positive")
     private Long ownerId;
 
     public EquipmentItemCreateRequest() {
     }
 
     public EquipmentItemCreateRequest(String assetName, String description, List<String> categories, Long ownerId) {
-        this.assetName = assetName;
-        this.description = description;
-        this.categories = categories;
-        this.ownerId = ownerId;
+        setAssetName(assetName);
+        setDescription(description);
+        setCategories(categories);
+        setOwnerId(ownerId);
     }
 
     public String getAssetName() {
@@ -38,7 +40,7 @@ public class EquipmentItemCreateRequest {
     }
 
     public void setAssetName(String assetName) {
-        this.assetName = assetName;
+        this.assetName = TrimUtils.trim(assetName);
     }
 
     public String getDescription() {
@@ -46,7 +48,7 @@ public class EquipmentItemCreateRequest {
     }
 
     public void setDescription(String description) {
-        this.description = description;
+        this.description = TrimUtils.trim(description);
     }
 
     public List<String> getCategories() {
@@ -54,7 +56,7 @@ public class EquipmentItemCreateRequest {
     }
 
     public void setCategories(List<String> categories) {
-        this.categories = categories;
+        this.categories = TrimUtils.trimList(categories);
     }
 
     public Long getOwnerId() {

@@ -2,7 +2,7 @@ package edu.sst.campusequipmentlending.dto;
 
 import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
-import jakarta.validation.constraints.NotEmpty;
+import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 
 import java.util.List;
@@ -10,29 +10,30 @@ import java.util.List;
 public class LendingDeskProfileReplaceRequest {
 
     @NotBlank(message = "Desk name is required")
-    @Size(max = 120, message = "Desk name must be at most 120 characters")
+    @Size(min = 2, max = 100, message = "Desk name must be 2 to 100 characters")
     private String deskName;
 
     @NotBlank(message = "Contact email is required")
     @Email(message = "Contact email must be a valid email address")
-    @Size(max = 160, message = "Contact email must be at most 160 characters")
+    @Size(max = 254, message = "Contact email must be at most 254 characters")
     private String email;
 
     @NotBlank(message = "Equipment summary is required")
-    @Size(max = 500, message = "Equipment summary must be at most 500 characters")
+    @Size(min = 5, max = 1000, message = "Equipment summary must be 5 to 1000 characters")
     private String equipmentSummary;
 
-    @NotEmpty(message = "At least one supported category is required")
-    private List<@NotBlank(message = "Category cannot be blank") @Size(max = 80) String> supportedCategories;
+    @NotNull(message = "Supported categories array is required")
+    @Size(max = 10, message = "At most 10 supported categories are allowed")
+    private List<@NotBlank(message = "Category cannot be blank") @Size(min = 1, max = 40, message = "Each category must be 1 to 40 characters") String> supportedCategories;
 
     public LendingDeskProfileReplaceRequest() {
     }
 
     public LendingDeskProfileReplaceRequest(String deskName, String email, String equipmentSummary, List<String> supportedCategories) {
-        this.deskName = deskName;
-        this.email = email;
-        this.equipmentSummary = equipmentSummary;
-        this.supportedCategories = supportedCategories;
+        setDeskName(deskName);
+        setEmail(email);
+        setEquipmentSummary(equipmentSummary);
+        setSupportedCategories(supportedCategories);
     }
 
     public String getDeskName() {
@@ -40,7 +41,7 @@ public class LendingDeskProfileReplaceRequest {
     }
 
     public void setDeskName(String deskName) {
-        this.deskName = deskName;
+        this.deskName = TrimUtils.trim(deskName);
     }
 
     public String getEmail() {
@@ -48,7 +49,7 @@ public class LendingDeskProfileReplaceRequest {
     }
 
     public void setEmail(String email) {
-        this.email = email;
+        this.email = TrimUtils.trim(email);
     }
 
     public String getEquipmentSummary() {
@@ -56,7 +57,7 @@ public class LendingDeskProfileReplaceRequest {
     }
 
     public void setEquipmentSummary(String equipmentSummary) {
-        this.equipmentSummary = equipmentSummary;
+        this.equipmentSummary = TrimUtils.trim(equipmentSummary);
     }
 
     public List<String> getSupportedCategories() {
@@ -64,6 +65,6 @@ public class LendingDeskProfileReplaceRequest {
     }
 
     public void setSupportedCategories(List<String> supportedCategories) {
-        this.supportedCategories = supportedCategories;
+        this.supportedCategories = TrimUtils.trimList(supportedCategories);
     }
 }
