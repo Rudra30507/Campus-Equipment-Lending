@@ -1,13 +1,19 @@
 package edu.sst.campusequipmentlending.controller;
 
 import edu.sst.campusequipmentlending.dto.EquipmentItemCreateRequest;
+import edu.sst.campusequipmentlending.dto.EquipmentItemPageResponse;
 import edu.sst.campusequipmentlending.dto.EquipmentItemPatchRequest;
 import edu.sst.campusequipmentlending.dto.EquipmentItemReplaceRequest;
 import edu.sst.campusequipmentlending.dto.EquipmentItemResponse;
 import edu.sst.campusequipmentlending.service.EquipmentItemService;
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.Max;
+import jakarta.validation.constraints.Min;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Positive;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -18,8 +24,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
-import java.util.List;
-
+@Validated
 @RestController
 @RequestMapping("/api/listings")
 public class EquipmentItemController {
@@ -37,18 +42,23 @@ public class EquipmentItemController {
     }
 
     @GetMapping
-    public List<EquipmentItemResponse> findAll() {
-        return itemService.findAll();
+    public EquipmentItemPageResponse findAll(
+            @RequestParam(defaultValue = "0") @Min(value = 0, message = "Page must be 0 or greater") int page,
+            @RequestParam(defaultValue = "10") @Min(value = 1, message = "Size must be between 1 and 100") @Max(value = 100, message = "Size must be between 1 and 100") int size
+    ) {
+        return itemService.findAll(page, size);
     }
 
     @GetMapping("/{id}")
-    public EquipmentItemResponse findById(@PathVariable Long id) {
+    public EquipmentItemResponse findById(
+            @PathVariable @Positive(message = "ID must be positive") Long id
+    ) {
         return itemService.findById(id);
     }
 
     @PutMapping("/{id}")
     public EquipmentItemResponse replace(
-            @PathVariable Long id,
+            @PathVariable @Positive(message = "ID must be positive") Long id,
             @Valid @RequestBody EquipmentItemReplaceRequest request
     ) {
         return itemService.replace(id, request);
@@ -56,19 +66,27 @@ public class EquipmentItemController {
 
     @PatchMapping("/{id}")
     public EquipmentItemResponse patch(
-            @PathVariable Long id,
+            @PathVariable @Positive(message = "ID must be positive") Long id,
             @Valid @RequestBody EquipmentItemPatchRequest request
     ) {
         return itemService.patch(id, request);
     }
 
     @GetMapping("/search")
-    public List<EquipmentItemResponse> searchByTag(@RequestParam String tag) {
-        return itemService.searchByTag(tag);
+    public EquipmentItemPageResponse searchByTag(
+            @RequestParam @NotBlank(message = "Tag is required") String tag,
+            @RequestParam(defaultValue = "0") @Min(value = 0, message = "Page must be 0 or greater") int page,
+            @RequestParam(defaultValue = "10") @Min(value = 1, message = "Size must be between 1 and 100") @Max(value = 100, message = "Size must be between 1 and 100") int size
+    ) {
+        return itemService.searchByTag(tag, page, size);
     }
 
     @GetMapping("/by-owner/{ownerId}")
-    public List<EquipmentItemResponse> findByOwnerId(@PathVariable Long ownerId) {
-        return itemService.findByOwnerId(ownerId);
+    public EquipmentItemPageResponse findByOwnerId(
+            @PathVariable @Positive(message = "Owner ID must be positive") Long ownerId,
+            @RequestParam(defaultValue = "0") @Min(value = 0, message = "Page must be 0 or greater") int page,
+            @RequestParam(defaultValue = "10") @Min(value = 1, message = "Size must be between 1 and 100") @Max(value = 100, message = "Size must be between 1 and 100") int size
+    ) {
+        return itemService.findByOwnerId(ownerId, page, size);
     }
 }

@@ -1,19 +1,25 @@
 package edu.sst.campusequipmentlending.service;
 
 import edu.sst.campusequipmentlending.dto.EquipmentItemCreateRequest;
+import edu.sst.campusequipmentlending.dto.EquipmentItemPageResponse;
 import edu.sst.campusequipmentlending.dto.EquipmentItemPatchRequest;
 import edu.sst.campusequipmentlending.dto.EquipmentItemReplaceRequest;
 import edu.sst.campusequipmentlending.dto.EquipmentItemResponse;
 import edu.sst.campusequipmentlending.entity.EquipmentItem;
 import edu.sst.campusequipmentlending.entity.LendingDeskProfile;
+import edu.sst.campusequipmentlending.exception.EquipmentItemNotFoundException;
+import edu.sst.campusequipmentlending.exception.InvalidRequestException;
+import edu.sst.campusequipmentlending.exception.LendingDeskProfileNotFoundException;
 import edu.sst.campusequipmentlending.repository.EquipmentItemRepository;
 import edu.sst.campusequipmentlending.repository.LendingDeskProfileRepository;
-import org.springframework.http.HttpStatus;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-import org.springframework.web.server.ResponseStatusException;
 
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
 @Service
 public class EquipmentItemService {
@@ -33,7 +39,7 @@ public class EquipmentItemService {
         EquipmentItem item = new EquipmentItem(
                 request.getAssetName().trim(),
                 request.getDescription().trim(),
-                InputSupport.normalizeCategories(request.getCategories()),
+                InputSupport.normalizeCategories(request.getCategories(), "categories"),
                 owner
         );
 
@@ -42,10 +48,9 @@ public class EquipmentItemService {
     }
 
     @Transactional(readOnly = true)
-    public List<EquipmentItemResponse> findAll() {
-        return itemRepository.findAll().stream()
-                .map(this::toResponse)
-                .toList();
+    public EquipmentItemPageResponse findAll(int page, int size) {
+        Pageable pageable = InputSupport.buildPageable(page, size);
+        return toPageResponse(itemRepository.findAll(pageable));
     }
 
     @Transactional(readOnly = true)
@@ -60,7 +65,7 @@ public class EquipmentItemService {
 
         item.setAssetName(request.getAssetName().trim());
         item.setDescription(request.getDescription().trim());
-        item.setCategories(InputSupport.normalizeCategories(request.getCategories()));
+        item.setCategories(InputSupport.normalizeCategories(request.getCategories(), "categories"));
         item.setOwner(owner);
 
         EquipmentItem saved = itemRepository.save(item);
@@ -70,17 +75,18 @@ public class EquipmentItemService {
     @Transactional
     public EquipmentItemResponse patch(Long id, EquipmentItemPatchRequest request) {
         EquipmentItem item = getItemOrThrow(id);
+        validateNoExplicitNulls(request);
 
-        if (request.getAssetName() != null) {
-            item.setAssetName(InputSupport.requireNonBlank(request.getAssetName(), "Asset name"));
+        if (request.hasAssetName()) {
+            item.setAssetName(request.getAssetName().trim());
         }
-        if (request.getDescription() != null) {
-            item.setDescription(InputSupport.requireNonBlank(request.getDescription(), "Description"));
+        if (request.hasDescription()) {
+            item.setDescription(request.getDescription().trim());
         }
-        if (request.getCategories() != null) {
-            item.setCategories(InputSupport.normalizeCategories(request.getCategories()));
+        if (request.hasCategories()) {
+            item.setCategories(InputSupport.normalizeCategories(request.getCategories(), "categories"));
         }
-        if (request.getOwnerId() != null) {
+        if (request.hasOwnerId()) {
             item.setOwner(getOwnerOrThrow(request.getOwnerId()));
         }
 
@@ -89,42 +95,66 @@ public class EquipmentItemService {
     }
 
     @Transactional(readOnly = true)
-    public List<EquipmentItemResponse> searchByTag(String tag) {
-        String cleanTag = InputSupport.requireNonBlank(tag, "Search tag");
-        return itemRepository.findDistinctByTag(cleanTag).stream()
-                .map(this::toResponse)
-                .toList();
+    public EquipmentItemPageResponse searchByTag(String tag, int page, int size) {
+        String cleanTag = InputSupport.requireValidTag(tag);
+        Pageable pageable = InputSupport.buildPageable(page, size);
+        return toPageResponse(itemRepository.findDistinctByTag(cleanTag, pageable));
     }
 
     @Transactional(readOnly = true)
-    public List<EquipmentItemResponse> findByOwnerId(Long ownerId) {
-        // verify the desk exists first so unknown owners return 404 instead of an empty list
+    public EquipmentItemPageResponse findByOwnerId(Long ownerId, int page, int size) {
+        // verify the desk exists first so unknown owners return 404 instead of an empty page
         if (!profileRepository.existsById(ownerId)) {
-            throw new ResponseStatusException(
-                    HttpStatus.NOT_FOUND,
-                    "Lending desk profile not found with id: " + ownerId
-            );
+            throw new LendingDeskProfileNotFoundException(ownerId);
         }
 
-        return itemRepository.findByOwner_Id(ownerId).stream()
-                .map(this::toResponse)
-                .toList();
+        Pageable pageable = InputSupport.buildPageable(page, size);
+        return toPageResponse(itemRepository.findByOwner_Id(ownerId, pageable));
     }
 
     private EquipmentItem getItemOrThrow(Long id) {
         return itemRepository.findById(id)
-                .orElseThrow(() -> new ResponseStatusException(
-                        HttpStatus.NOT_FOUND,
-                        "Equipment item not found with id: " + id
-                ));
+                .orElseThrow(() -> new EquipmentItemNotFoundException(id));
     }
 
     private LendingDeskProfile getOwnerOrThrow(Long ownerId) {
         return profileRepository.findById(ownerId)
-                .orElseThrow(() -> new ResponseStatusException(
-                        HttpStatus.NOT_FOUND,
-                        "Owning lending desk profile not found with id: " + ownerId
-                ));
+                .orElseThrow(() -> new LendingDeskProfileNotFoundException(ownerId));
+    }
+
+    private void validateNoExplicitNulls(EquipmentItemPatchRequest request) {
+        Map<String, String> errors = new LinkedHashMap<>();
+        if (request.hasAssetName() && request.getAssetName() == null) {
+            errors.put("assetName", "Asset name cannot be null");
+        }
+        if (request.hasDescription() && request.getDescription() == null) {
+            errors.put("description", "Description cannot be null");
+        }
+        if (request.hasCategories() && request.getCategories() == null) {
+            errors.put("categories", "Categories cannot be null");
+        }
+        if (request.hasOwnerId() && request.getOwnerId() == null) {
+            errors.put("ownerId", "Owner desk ID cannot be null");
+        }
+        if (!errors.isEmpty()) {
+            throw new InvalidRequestException("Explicit null is not allowed for required fields", errors);
+        }
+    }
+
+    private EquipmentItemPageResponse toPageResponse(Page<EquipmentItem> pageResult) {
+        List<EquipmentItemResponse> content = pageResult.getContent().stream()
+                .map(this::toResponse)
+                .toList();
+        boolean noMatches = pageResult.getTotalElements() == 0;
+        return new EquipmentItemPageResponse(
+                content,
+                pageResult.getNumber(),
+                pageResult.getSize(),
+                pageResult.getTotalElements(),
+                pageResult.getTotalPages(),
+                noMatches || pageResult.isFirst(),
+                noMatches || pageResult.isLast()
+        );
     }
 
     private EquipmentItemResponse toResponse(EquipmentItem item) {
