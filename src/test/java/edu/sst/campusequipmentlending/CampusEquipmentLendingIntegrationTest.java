@@ -12,9 +12,12 @@ import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 
+import static org.hamcrest.Matchers.contains;
 import static org.hamcrest.Matchers.containsInAnyOrder;
+import static org.hamcrest.Matchers.hasKey;
 import static org.hamcrest.Matchers.hasSize;
 import static org.hamcrest.Matchers.is;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -43,51 +46,29 @@ class CampusEquipmentLendingIntegrationTest {
 
     @Test
     void walkthroughCreateSearchAndRetrieveByOwner() throws Exception {
-        MvcResult profileResult = mockMvc.perform(post("/api/profiles")
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("""
-                                {
-                                  "deskName": "Media Lab Lending Desk",
-                                  "email": "media-desk@example.test",
-                                  "equipmentSummary": "Camera and audio equipment",
-                                  "supportedCategories": ["media"]
-                                }
-                                """))
-                .andExpect(status().isCreated())
-                .andExpect(jsonPath("$.id").isNumber())
-                .andExpect(jsonPath("$.deskName", is("Media Lab Lending Desk")))
-                .andExpect(jsonPath("$.email", is("media-desk@example.test")))
-                .andExpect(jsonPath("$.equipmentSummary", is("Camera and audio equipment")))
-                .andExpect(jsonPath("$.supportedCategories", containsInAnyOrder("media")))
-                .andReturn();
+        long profileId = createProfile(
+                "Media Lab Lending Desk",
+                "media-desk@example.test",
+                "Camera and audio equipment",
+                "[\"media\"]"
+        );
 
-        Number profileIdNum = JsonPath.read(profileResult.getResponse().getContentAsString(), "$.id");
-        long profileId = profileIdNum.longValue();
-
-        MvcResult itemResult = mockMvc.perform(post("/api/listings")
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("""
-                                {
-                                  "assetName": "Camera CAM-014",
-                                  "description": "Mirrorless camera kit with battery and bag",
-                                  "categories": ["camera"],
-                                  "ownerId": %d
-                                }
-                                """.formatted(profileId)))
-                .andExpect(status().isCreated())
-                .andExpect(jsonPath("$.id").isNumber())
-                .andExpect(jsonPath("$.assetName", is("Camera CAM-014")))
-                .andExpect(jsonPath("$.description", is("Mirrorless camera kit with battery and bag")))
-                .andExpect(jsonPath("$.categories", containsInAnyOrder("camera")))
-                .andExpect(jsonPath("$.ownerId", is((int) profileId)))
-                .andReturn();
-
-        Number itemIdNum = JsonPath.read(itemResult.getResponse().getContentAsString(), "$.id");
-        long itemId = itemIdNum.longValue();
+        long itemId = createListing(
+                "Camera CAM-014",
+                "Mirrorless camera kit with battery and bag",
+                "[\"camera\"]",
+                profileId
+        );
 
         mockMvc.perform(get("/api/profiles"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$", hasSize(1)));
+                .andExpect(jsonPath("$.content", hasSize(1)))
+                .andExpect(jsonPath("$.page", is(0)))
+                .andExpect(jsonPath("$.size", is(10)))
+                .andExpect(jsonPath("$.totalElements", is(1)))
+                .andExpect(jsonPath("$.totalPages", is(1)))
+                .andExpect(jsonPath("$.first", is(true)))
+                .andExpect(jsonPath("$.last", is(true)));
 
         mockMvc.perform(get("/api/profiles/{id}", profileId))
                 .andExpect(status().isOk())
@@ -95,194 +76,361 @@ class CampusEquipmentLendingIntegrationTest {
 
         mockMvc.perform(get("/api/listings"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$", hasSize(1)));
+                .andExpect(jsonPath("$.content", hasSize(1)))
+                .andExpect(jsonPath("$.totalElements", is(1)));
 
         mockMvc.perform(get("/api/listings/{id}", itemId))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.assetName", is("Camera CAM-014")));
 
-        // mixed-case complete tag matching
         mockMvc.perform(get("/api/profiles/search").param("tag", "MEDIA"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$", hasSize(1)))
-                .andExpect(jsonPath("$[0].id", is((int) profileId)));
+                .andExpect(jsonPath("$.content", hasSize(1)))
+                .andExpect(jsonPath("$.content[0].id", is((int) profileId)))
+                .andExpect(jsonPath("$.totalElements", is(1)));
 
-        mockMvc.perform(get("/api/listings/search").param("tag", "CaMeRa"))
+        mockMvc.perform(get("/api/listings/search").param("tag", "  CaMeRa  "))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$", hasSize(1)))
-                .andExpect(jsonPath("$[0].id", is((int) itemId)));
+                .andExpect(jsonPath("$.content", hasSize(1)))
+                .andExpect(jsonPath("$.content[0].id", is((int) itemId)))
+                .andExpect(jsonPath("$.totalElements", is(1)));
 
-        // partial tag should not match and unknown tag returns an empty array
-        mockMvc.perform(get("/api/listings/search").param("tag", "cam"))
+        // partial tag should not match and empty results have first=true, last=true, totalPages=0
+        mockMvc.perform(get("/api/listings/search").param("tag", "cam").param("page", "3"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$", hasSize(0)));
+                .andExpect(jsonPath("$.content", hasSize(0)))
+                .andExpect(jsonPath("$.page", is(3)))
+                .andExpect(jsonPath("$.totalElements", is(0)))
+                .andExpect(jsonPath("$.totalPages", is(0)))
+                .andExpect(jsonPath("$.first", is(true)))
+                .andExpect(jsonPath("$.last", is(true)));
 
         mockMvc.perform(get("/api/listings/by-owner/{ownerId}", profileId))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$", hasSize(1)))
-                .andExpect(jsonPath("$[0].id", is((int) itemId)));
+                .andExpect(jsonPath("$.content", hasSize(1)))
+                .andExpect(jsonPath("$.content[0].id", is((int) itemId)))
+                .andExpect(jsonPath("$.totalElements", is(1)));
     }
 
     @Test
-    void profileReplaceAndPatchPreserveIdAndUnchangedFields() throws Exception {
-        long profileId = createProfile("Media Lab", "media@example.test", "Cameras", "[\"media\", \"MEDIA\", \"audio\"]");
+    void paginationSortsAscendingAndHandlesOutOfRangePages() throws Exception {
+        long p1 = createProfile("Desk A", "a@example.test", "Audio and cameras", "[\"media\", \"MEDIA\", \"audio\"]");
+        long p2 = createProfile("Desk B", "b@example.test", "Video gear and lights", "[\"media\", \"video\"]");
+        long p3 = createProfile("Desk C", "c@example.test", "Lab toolkits and cables", "[\"tools\"]");
 
-        // verify duplicate tag was deduplicated and search still returns record once
-        mockMvc.perform(get("/api/profiles/search").param("tag", "media"))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$", hasSize(1)))
-                .andExpect(jsonPath("$[0].supportedCategories", hasSize(2)));
+        long i1 = createListing("Camera 1", "First camera kit", "[\"camera\", \"photo\"]", p1);
+        long i2 = createListing("Camera 2", "Second camera kit", "[\"camera\", \"video\"]", p1);
+        long i3 = createListing("Camera 3", "Third camera kit", "[\"camera\"]", p2);
 
-        // PUT replaces full editable state while keeping the same generated ID and same email
-        mockMvc.perform(put("/api/profiles/{id}", profileId)
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("""
-                                {
-                                  "deskName": "Media & Film Desk",
-                                  "email": "media@example.test",
-                                  "equipmentSummary": "Cameras, tripods, and mics",
-                                  "supportedCategories": ["camera", "audio"]
-                                }
-                                """))
+        // /api/profiles sorted by id ascending, size=2
+        mockMvc.perform(get("/api/profiles").param("page", "0").param("size", "2"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.id", is((int) profileId)))
-                .andExpect(jsonPath("$.deskName", is("Media & Film Desk")))
-                .andExpect(jsonPath("$.supportedCategories", containsInAnyOrder("camera", "audio")));
+                .andExpect(jsonPath("$.content[*].id", contains((int) p1, (int) p2)))
+                .andExpect(jsonPath("$.page", is(0)))
+                .andExpect(jsonPath("$.size", is(2)))
+                .andExpect(jsonPath("$.totalElements", is(3)))
+                .andExpect(jsonPath("$.totalPages", is(2)))
+                .andExpect(jsonPath("$.first", is(true)))
+                .andExpect(jsonPath("$.last", is(false)));
 
-        // PATCH updates only deskName and ignores explicit null for email
-        mockMvc.perform(patch("/api/profiles/{id}", profileId)
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("""
-                                {
-                                  "deskName": "Central Media Desk",
-                                  "email": null
-                                }
-                                """))
+        mockMvc.perform(get("/api/profiles").param("page", "1").param("size", "2"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.id", is((int) profileId)))
-                .andExpect(jsonPath("$.deskName", is("Central Media Desk")))
-                .andExpect(jsonPath("$.email", is("media@example.test")))
-                .andExpect(jsonPath("$.equipmentSummary", is("Cameras, tripods, and mics")))
-                .andExpect(jsonPath("$.supportedCategories", containsInAnyOrder("camera", "audio")));
+                .andExpect(jsonPath("$.content[*].id", contains((int) p3)))
+                .andExpect(jsonPath("$.first", is(false)))
+                .andExpect(jsonPath("$.last", is(true)));
+
+        // out-of-range page for non-empty collection
+        mockMvc.perform(get("/api/profiles").param("page", "5").param("size", "2"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.content", hasSize(0)))
+                .andExpect(jsonPath("$.page", is(5)))
+                .andExpect(jsonPath("$.totalElements", is(3)))
+                .andExpect(jsonPath("$.totalPages", is(2)))
+                .andExpect(jsonPath("$.first", is(false)))
+                .andExpect(jsonPath("$.last", is(true)));
+
+        // distinct count check for tag search
+        mockMvc.perform(get("/api/profiles/search").param("tag", "media").param("page", "0").param("size", "1"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.content", hasSize(1)))
+                .andExpect(jsonPath("$.content[0].id", is((int) p1)))
+                .andExpect(jsonPath("$.totalElements", is(2)))
+                .andExpect(jsonPath("$.totalPages", is(2)));
+
+        // /api/listings, /api/listings/search, /api/listings/by-owner/{ownerId}
+        mockMvc.perform(get("/api/listings").param("page", "0").param("size", "2"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.content[*].id", contains((int) i1, (int) i2)))
+                .andExpect(jsonPath("$.totalElements", is(3)))
+                .andExpect(jsonPath("$.totalPages", is(2)));
+
+        mockMvc.perform(get("/api/listings/search").param("tag", "camera").param("page", "1").param("size", "2"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.content[*].id", contains((int) i3)))
+                .andExpect(jsonPath("$.totalElements", is(3)))
+                .andExpect(jsonPath("$.totalPages", is(2)));
+
+        mockMvc.perform(get("/api/listings/by-owner/{ownerId}", p1).param("page", "0").param("size", "1"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.content[*].id", contains((int) i1)))
+                .andExpect(jsonPath("$.totalElements", is(2)))
+                .andExpect(jsonPath("$.totalPages", is(2)));
+
+        // existing owner with no listings returns empty page with first=true, last=true
+        mockMvc.perform(get("/api/listings/by-owner/{ownerId}", p3))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.content", hasSize(0)))
+                .andExpect(jsonPath("$.totalElements", is(0)))
+                .andExpect(jsonPath("$.totalPages", is(0)))
+                .andExpect(jsonPath("$.first", is(true)))
+                .andExpect(jsonPath("$.last", is(true)));
     }
 
     @Test
-    void listingReplaceAndPatchUpdateFieldsAndOwnerCorrectly() throws Exception {
-        long deskOne = createProfile("Desk One", "one@example.test", "Audio gear", "[\"audio\"]");
-        long deskTwo = createProfile("Desk Two", "two@example.test", "Robotics kits", "[\"robotics\"]");
-        long itemId = createListing("Zoom H6", "Portable audio recorder", "[\"audio\", \"recorder\"]", deskOne);
+    void patchSupportsNoOpClearTagsAndRejectsExplicitNull() throws Exception {
+        long deskOne = createProfile("Media Lab", "media@example.test", "Camera kits", "[\"media\", \"camera\"]");
+        long itemOne = createListing("Zoom H6", "Portable audio recorder", "[\"audio\", \"field\"]", deskOne);
 
-        mockMvc.perform(patch("/api/listings/{id}", itemId)
+        // empty PATCH body object is a valid no-op
+        mockMvc.perform(patch("/api/profiles/{id}", deskOne)
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("""
-                                {
-                                  "description": "Portable 6-track audio recorder with XY mic"
-                                }
-                                """))
+                        .content("{}"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.id", is((int) itemId)))
-                .andExpect(jsonPath("$.assetName", is("Zoom H6")))
-                .andExpect(jsonPath("$.description", is("Portable 6-track audio recorder with XY mic")))
-                .andExpect(jsonPath("$.ownerId", is((int) deskOne)));
+                .andExpect(jsonPath("$.deskName", is("Media Lab")))
+                .andExpect(jsonPath("$.supportedCategories", containsInAnyOrder("media", "camera")));
 
-        mockMvc.perform(put("/api/listings/{id}", itemId)
+        // explicit null for required details in PATCH returns 400 and leaves data unchanged
+        mockMvc.perform(patch("/api/profiles/{id}", deskOne)
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("""
-                                {
-                                  "assetName": "Zoom H6 Kit",
-                                  "description": "Updated kit moved to desk two",
-                                  "categories": ["audio", "field-recording"],
-                                  "ownerId": %d
-                                }
-                                """.formatted(deskTwo)))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.id", is((int) itemId)))
-                .andExpect(jsonPath("$.assetName", is("Zoom H6 Kit")))
-                .andExpect(jsonPath("$.ownerId", is((int) deskTwo)));
-
-        mockMvc.perform(get("/api/listings/by-owner/{ownerId}", deskOne))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$", hasSize(0)));
-
-        mockMvc.perform(get("/api/listings/by-owner/{ownerId}", deskTwo))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$", hasSize(1)))
-                .andExpect(jsonPath("$[0].id", is((int) itemId)));
-    }
-
-    @Test
-    void validationConflictsAndNotFoundErrorsReturnExpectedStatuses() throws Exception {
-        long deskOne = createProfile("Media Lab", "media@example.test", "Cameras", "[\"media\"]");
-        long deskTwo = createProfile("Workshop Desk", "workshop@example.test", "Toolkits", "[\"tools\"]");
-
-        // 409 on duplicate email (case-insensitive) during POST, PUT, and PATCH
-        mockMvc.perform(post("/api/profiles")
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("""
-                                {
-                                  "deskName": "Duplicate Desk",
-                                  "email": "MEDIA@EXAMPLE.TEST",
-                                  "equipmentSummary": "Duplicate test",
-                                  "supportedCategories": ["media"]
-                                }
-                                """))
-                .andExpect(status().isConflict());
-
-        mockMvc.perform(patch("/api/profiles/{id}", deskTwo)
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("""
-                                {
-                                  "email": "media@example.test"
-                                }
-                                """))
-                .andExpect(status().isConflict());
-
-        // 400 on invalid input
-        mockMvc.perform(post("/api/profiles")
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("""
-                                {
-                                  "deskName": "",
-                                  "email": "not-an-email",
-                                  "equipmentSummary": "Summary",
-                                  "supportedCategories": []
-                                }
-                                """))
-                .andExpect(status().isBadRequest());
+                        .content("{\"email\": null}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.status", is(400)))
+                .andExpect(jsonPath("$.path", is("/api/profiles/" + deskOne)))
+                .andExpect(jsonPath("$.errors", hasKey("email")));
 
         mockMvc.perform(patch("/api/profiles/{id}", deskOne)
                         .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"supportedCategories\": null}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errors", hasKey("supportedCategories")));
+
+        mockMvc.perform(patch("/api/listings/{id}", itemOne)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"ownerId\": null}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errors", hasKey("ownerId")));
+
+        // [] clears tags in PATCH
+        mockMvc.perform(patch("/api/profiles/{id}", deskOne)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"supportedCategories\": []}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.supportedCategories", hasSize(0)))
+                .andExpect(jsonPath("$.email", is("media@example.test")));
+
+        mockMvc.perform(patch("/api/listings/{id}", itemOne)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"categories\": []}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.categories", hasSize(0)))
+                .andExpect(jsonPath("$.assetName", is("Zoom H6")));
+
+        // PUT with [] is also allowed (0 to 10 tags)
+        mockMvc.perform(put("/api/profiles/{id}", deskOne)
+                        .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {
-                                  "deskName": "   "
+                                  "deskName": "  Media Lab Updated  ",
+                                  "email": "  media@example.test  ",
+                                  "equipmentSummary": "  Updated camera kits  ",
+                                  "supportedCategories": []
                                 }
                                 """))
-                .andExpect(status().isBadRequest());
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.id", is((int) deskOne)))
+                .andExpect(jsonPath("$.deskName", is("Media Lab Updated")))
+                .andExpect(jsonPath("$.email", is("media@example.test")))
+                .andExpect(jsonPath("$.equipmentSummary", is("Updated camera kits")))
+                .andExpect(jsonPath("$.supportedCategories", hasSize(0)));
+    }
 
-        mockMvc.perform(get("/api/profiles/search").param("tag", "   "))
-                .andExpect(status().isBadRequest());
+    @Test
+    void validationBoundaryRulesErrorsAndHttpStatuses() throws Exception {
+        long deskOne = createProfile("Media Lab", "media@example.test", "Cameras and lenses", "[\"media\"]");
+        long deskTwo = createProfile("Audio Desk", "audio@example.test", "Microphones and cables", "[\"audio\"]");
 
-        // 404 on missing profile, missing listing, and unknown owner
+        // trimmed-length boundary violation: "   a   " trims to 1 char, "  abcd  " trims to 4 chars
+        mockMvc.perform(post("/api/profiles")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "deskName": "   a   ",
+                                  "email": "not-an-email",
+                                  "equipmentSummary": "  abcd  ",
+                                  "supportedCategories": ["   "]
+                                }
+                                """))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.status", is(400)))
+                .andExpect(jsonPath("$.path", is("/api/profiles")))
+                .andExpect(jsonPath("$.errors", hasKey("deskName")))
+                .andExpect(jsonPath("$.errors", hasKey("email")))
+                .andExpect(jsonPath("$.errors", hasKey("equipmentSummary")))
+                .andExpect(jsonPath("$.errors", hasKey("supportedCategories[0]")));
+
+        // more than 10 tags rejected on PUT
+        mockMvc.perform(put("/api/profiles/{id}", deskOne)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "deskName": "Valid Desk",
+                                  "email": "media@example.test",
+                                  "equipmentSummary": "Valid summary",
+                                  "supportedCategories": ["t1","t2","t3","t4","t5","t6","t7","t8","t9","t10","t11"]
+                                }
+                                """))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errors", hasKey("supportedCategories")));
+
+        // valid boundary values after trimming: 2-char name, 5-char summary, 40-char tag
+        String tag40 = "t".repeat(40);
+        mockMvc.perform(post("/api/profiles")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "deskName": "  AB  ",
+                                  "email": "edge@example.test",
+                                  "equipmentSummary": "  12345  ",
+                                  "supportedCategories": ["  %s  "]
+                                }
+                                """.formatted(tag40)))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.deskName", is("AB")))
+                .andExpect(jsonPath("$.equipmentSummary", is("12345")))
+                .andExpect(jsonPath("$.supportedCategories[0]", is(tag40)));
+
+        // PATCH blank email fails (empty string must not slip past @Email)
+        mockMvc.perform(patch("/api/profiles/{id}", deskOne)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"email\": \"   \"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errors", hasKey("email")));
+
+        // tag > 40 chars on search route returns 400
+        mockMvc.perform(get("/api/profiles/search").param("tag", "x".repeat(41)))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errors", hasKey("tag")));
+
+        // invalid path IDs and paging params
+        mockMvc.perform(get("/api/profiles/0"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.status", is(400)))
+                .andExpect(jsonPath("$.errors", hasKey("id")));
+
+        mockMvc.perform(get("/api/listings/by-owner/-1"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errors", hasKey("ownerId")));
+
+        mockMvc.perform(get("/api/profiles").param("page", "-1").param("size", "101"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errors", hasKey("page")))
+                .andExpect(jsonPath("$.errors", hasKey("size")));
+
+        // missing required tag param and wrong type
+        mockMvc.perform(get("/api/listings/search"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errors", hasKey("tag")));
+
+        mockMvc.perform(get("/api/profiles/abc"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errors", hasKey("id")));
+
+        // malformed JSON and wrong field type
+        mockMvc.perform(post("/api/profiles")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{bad-json"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.status", is(400)));
+
+        mockMvc.perform(post("/api/listings")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"assetName\":\"Cam\",\"description\":\"Valid desc\",\"categories\":[],\"ownerId\":\"abc\"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.status", is(400)));
+
+        // 409 duplicate email on POST, PUT, and PATCH
+        mockMvc.perform(post("/api/profiles")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "deskName": "Dup Desk",
+                                  "email": "MEDIA@EXAMPLE.TEST",
+                                  "equipmentSummary": "Duplicate check",
+                                  "supportedCategories": ["media"]
+                                }
+                                """))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.status", is(409)))
+                .andExpect(jsonPath("$.errors").isEmpty());
+
+        mockMvc.perform(put("/api/profiles/{id}", deskTwo)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "deskName": "Audio Desk",
+                                  "email": "media@example.test",
+                                  "equipmentSummary": "Microphones and cables",
+                                  "supportedCategories": ["audio"]
+                                }
+                                """))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.status", is(409)));
+
+        mockMvc.perform(patch("/api/profiles/{id}", deskTwo)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"email\": \"media@example.test\"}"))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.status", is(409)));
+
+        // 404 missing resources (including syntactically valid unknown owner ID)
         mockMvc.perform(get("/api/profiles/99999"))
-                .andExpect(status().isNotFound());
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.status", is(404)))
+                .andExpect(jsonPath("$.errors").isEmpty());
 
         mockMvc.perform(get("/api/listings/99999"))
-                .andExpect(status().isNotFound());
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.status", is(404)));
 
         mockMvc.perform(get("/api/listings/by-owner/99999"))
-                .andExpect(status().isNotFound());
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.status", is(404)));
 
         mockMvc.perform(post("/api/listings")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {
                                   "assetName": "Orphan Mic",
-                                  "description": "Should fail because owner does not exist",
+                                  "description": "Missing owner should be 404",
                                   "categories": ["audio"],
                                   "ownerId": 99999
                                 }
                                 """))
-                .andExpect(status().isNotFound());
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.status", is(404)));
+
+        // framework HTTP statuses preserved (405 and 415)
+        mockMvc.perform(delete("/api/profiles/{id}", deskOne))
+                .andExpect(status().isMethodNotAllowed())
+                .andExpect(jsonPath("$.status", is(405)))
+                .andExpect(jsonPath("$.errors").isEmpty());
+
+        mockMvc.perform(post("/api/profiles")
+                        .contentType(MediaType.TEXT_PLAIN)
+                        .content("hello"))
+                .andExpect(status().isUnsupportedMediaType())
+                .andExpect(jsonPath("$.status", is(415)))
+                .andExpect(jsonPath("$.errors").isEmpty());
     }
 
     private long createProfile(String name, String email, String summary, String categoriesJson) throws Exception {
